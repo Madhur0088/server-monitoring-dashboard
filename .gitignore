@@ -1,0 +1,11 @@
+.venv/
+server_monitor.db
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.sqlite3
+*.log
+.DS_Store
+.env
+venv/
