@@ -1,47 +1,81 @@
-# Server Monitoring Project
+# Server Monitoring Dashboard
 
-This project follows the internship requirements using only the allowed stack:
-- Python
-- Flask
-- SQLite
-- requests
-- ping3
-- schedule
-- Chart.js
+## Overview
 
-> The previous Node/React frontend and `node_modules` artifacts have been removed. The app is now a pure Flask dashboard project.
-
-## Run the project
-1. Activate the virtual environment (if you are using the included `.venv`):
-   `\.venv\Scripts\Activate.ps1` or `\.venv\Scripts\activate.bat`
-2. Install dependencies:
-   `pip install -r requirements.txt`
-3. Start the dashboard:
-   `python app.py`
-4. Open in your browser:
-   `http://127.0.0.1:5001`
-
-> Note: The local SQLite database file `server_monitor.db` and the Python virtual environment `.venv/` are not included in the GitHub repository. They are generated locally and should be excluded from source control.
-
-## Dashboard controls
-- The main dashboard page includes a server management form at the top.
-- Use the **Server name** and **URL** fields to add a new server.
-- Select a server from the dropdown and click **Simulate DOWN** to mark it offline for demo/testing.
-- Click **Simulate UP** to restore the selected server and resolve the incident.
-
-## What evaluators should look for
-- The project runs as a Flask application from `app.py`.
-- Data is stored in SQLite via `server_monitor.db`.
-- The UI uses a Flask template in `templates/index.html` and Chart.js for charts.
-- No React, no Vite, and no Node runtime are required to run the dashboard.
+The Server Monitoring Dashboard is a web-based application developed using Flask that allows users to monitor server health, track incidents, and manage alerts in real time.
 
 ## Features
-- Add and manage servers
-- Monitor server status (online/offline)
-- Manual simulation: **Simulate DOWN** and **Simulate UP**
-- Automatic periodic health checks
-- Uptime and downtime tracking
-- Availability percentage calculation
-- Incident logging and resolution
-- Flip-flop detection and alert generation
-- Dashboard charts for status and alert summaries
+
+* Add and monitor multiple servers.
+* View server status (Online/Offline).
+* Simulate server failures and recoveries.
+* Track incidents and alerts.
+* Display server statistics using interactive charts.
+* Calculate server availability percentage.
+
+## Technologies Used
+
+* Python
+* Flask
+* SQLite
+* Requests
+* ping3
+* Schedule
+* Chart.js
+* HTML
+* CSS
+* JavaScript
+
+## Project Structure
+
+Server_monitoring/
+│
+├── app.py
+├── requirements.txt
+├── server_monitor.db
+├── README.md
+└── templates/
+    └── index.html
+
+
+## Installation
+
+1. Clone the repository:
+
+git clone https://github.com/Madhur0088/server-monitoring-dashboard.git
+
+2. Navigate to the project directory:
+
+cd server-monitoring-dashboard
+
+3. Create and activate a virtual environment:
+
+python -m venv .venv
+.venv\Scripts\activate
+
+4. Install dependencies:
+
+pip install -r requirements.txt
+
+## Running the Project
+
+Start the Flask application:
+
+python app.py
+
+Open the following URL in your browser:
+
+http://127.0.0.1:5001
+
+## Future Enhancements
+
+* Email notifications for server failures.
+* User authentication and authorization.
+* Real-time monitoring using WebSockets.
+* Cloud deployment support.
+
+## Author
+
+**Madhur Manchanda**
+B.E. Computer Science Engineering
+Chandigarh University
