@@ -1,81 +1,91 @@
 # Server Monitoring Dashboard
 
-## Overview
+## Conceptual Overview
 
-The Server Monitoring Dashboard is a web-based application developed using Flask that allows users to monitor server health, track incidents, and manage alerts in real time.
+This project is a lightweight but practical server monitoring dashboard. Its purpose is to observe the health of web services continuously, report whether each target is reachable, and present the findings in a simple interface. In real-world monitoring systems, such applications sit between the monitored services and the operations team, collecting status updates, recording incidents, and helping detect outages early.
 
-## Features
+## How the System Works
 
-* Add and monitor multiple servers.
-* View server status (Online/Offline).
-* Simulate server failures and recoveries.
-* Track incidents and alerts.
-* Display server statistics using interactive charts.
-* Calculate server availability percentage.
+The application follows a simple monitoring loop:
 
-## Technologies Used
+1. A set of target URLs is stored in a local database.
+2. The monitoring process checks each target on a recurring interval.
+3. Each check evaluates whether the service is reachable and records the result.
+4. The result is saved together with timing information and any visible error message.
+5. The dashboard displays the current status, availability, and recent alerts.
 
-* Python
-* Flask
-* SQLite
-* Requests
-* ping3
-* Schedule
-* Chart.js
-* HTML
-* CSS
-* JavaScript
+This structure is intentionally close to the behavior of real monitoring platforms, where the core idea is to convert raw service responses into a clear operational picture.
 
-## Project Structure
+## Main Components
 
-Server_monitoring/
-│
-├── app.py
-├── requirements.txt
-├── server_monitor.db
-├── README.md
-└── templates/
-    └── index.html
+### 1. Monitoring Logic
+The monitoring logic is implemented in the Flask application. It performs HTTP requests against configured URLs and uses the result to determine whether a service is online or offline. The system also records latency so the dashboard can show how quickly each service responds.
 
+### 2. Data Storage
+The project uses SQLite as a local data store. It keeps the following kinds of information:
 
-## Installation
+- server details
+- current status
+- last check timestamp
+- uptime and availability counters
+- incidents and alerts
+- response latency and last error message
 
-1. Clone the repository:
+### 3. Frontend Dashboard
+The dashboard presents the monitoring data in a readable format. It includes:
 
-git clone https://github.com/Madhur0088/server-monitoring-dashboard.git
+- live service status badges
+- a service health chart
+- recent incidents
+- latest alerts
+- server-level details such as latency and last errors
 
-2. Navigate to the project directory:
+## Configuration Theory
 
-cd server-monitoring-dashboard
+If you want to change the behavior of the application, the most important places to look are:
 
-3. Create and activate a virtual environment:
+- the default monitored sites in the application configuration
+- the monitoring interval used by the scheduler
+- the status evaluation rules used to decide whether a target is online or offline
+- the UI template used to display the results
 
-python -m venv .venv
-.venv\Scripts\activate
+In a production-style system, these are the areas that usually define the monitoring policy.
 
-4. Install dependencies:
+## How to Modify the Project
 
-pip install -r requirements.txt
+### Change the default monitored sites
+Update the default targets in the application configuration section of the Flask file. The list currently contains Google, Microsoft, and Aithent as the starter services.
 
-## Running the Project
+### Change the checking frequency
+The scheduler currently runs checks every 30 seconds. If you want a different frequency, change the interval in the scheduler logic.
 
-Start the Flask application:
+### Change the way online/offline is decided
+The status evaluation logic can be adjusted in the status helper. A real monitoring system may later be expanded to use different rules, such as requiring a successful HTTP response code or a minimum response time.
 
-python app.py
+### Change the UI behavior
+The dashboard layout and chart presentation are defined in the HTML template. If you want a different visual style, the display logic is centered there.
 
-Open the following URL in your browser:
+## Running the Application
 
-http://127.0.0.1:5001
+The application is designed to be started locally with Flask. Once running, it can be viewed in the browser at the local address exposed by the app.
 
-## Future Enhancements
+## Practical Notes
 
-* Email notifications for server failures.
-* User authentication and authorization.
-* Real-time monitoring using WebSockets.
-* Cloud deployment support.
+- The system is currently suitable for local testing and lightweight monitoring.
+- It stores data locally, which makes it simple to run and experiment with.
+- The current design emphasizes clarity and simple monitoring behavior over enterprise-scale features.
+
+## Future Direction
+
+A more advanced version of this system could include:
+
+- email or SMS alerting
+- user authentication
+- historical uptime graphs
+- WebSocket-based live updates
+- multiple monitoring regions
+- API-based integrations with external monitoring tools
 
 ## Author
 
-**Madhur Manchanda**
-B.E. Computer Science Engineering
-Chandigarh University
+Madhur Manchanda

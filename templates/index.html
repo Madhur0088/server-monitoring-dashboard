@@ -27,12 +27,12 @@
   <body>
     <div class="container">
       <div class="hero">
-        <h1>Server Monitoring Dashboard</h1>
-        <p>Monitor server health, incidents, and alerts in one place.</p>
+        <h1>Live Server Monitoring Dashboard</h1>
+        <p>Track your real websites in one polished control center with live status, incidents, and alerts.</p>
 
         <form action="/add_server" method="post" style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px;">
           <input name="name" placeholder="Server name" required style="padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: white; min-width: 180px;" />
-          <input name="url" placeholder="https://example.com" required style="padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: white; min-width: 240px;" />
+          <input name="url" placeholder="https://www.google.com" required style="padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: white; min-width: 240px;" />
           <button type="submit" style="padding: 10px 14px; border: none; border-radius: 8px; background: #2563eb; color: white; cursor: pointer; font-weight: 700;">Add Server</button>
         </form>
 
@@ -45,16 +45,29 @@
           <button type="submit" style="padding: 10px 14px; border: none; border-radius: 8px; background: #f97316; color: white; cursor: pointer; font-weight: 700;">Simulate DOWN</button>
           <button type="button" id="restoreBtn" style="padding: 10px 14px; border: none; border-radius: 8px; background: #16a34a; color: white; cursor: pointer; font-weight: 700;">Simulate UP</button>
         </form>
+
+        <div class="card" style="margin-top: 16px;">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
+            <div>
+              <h3 style="margin: 0 0 6px;">Live Site Status</h3>
+              <p id="liveStatusText" style="margin: 0; font-size: 16px;">Checking servers…</p>
+              <p id="lastUpdatedText" style="margin: 4px 0 0; color: #94a3b8;">Last checked: {{ servers[0].last_checked or 'Not checked yet' if servers else 'No servers added yet' }}</p>
+              <p id="monitoringSummary" style="margin: 4px 0 0; color: #cbd5e1;">Monitoring runs every 30 seconds and records latency plus failure details.</p>
+            </div>
+            <div id="liveStatusBadge" class="status offline">Checking...</div>
+          </div>
+          <div id="liveServerList" style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px;"></div>
+        </div>
       </div>
 
       <div class="grid">
         <div class="card">
           <h3>Online Servers</h3>
-          <p style="font-size: 28px; margin: 8px 0 0;">{{ online_count }}</p>
+          <p id="onlineCountValue" style="font-size: 28px; margin: 8px 0 0;">{{ online_count }}</p>
         </div>
         <div class="card">
           <h3>Offline Servers</h3>
-          <p style="font-size: 28px; margin: 8px 0 0;">{{ offline_count }}</p>
+          <p id="offlineCountValue" style="font-size: 28px; margin: 8px 0 0;">{{ offline_count }}</p>
         </div>
         <div class="card">
           <h3>Recent Incidents</h3>
@@ -72,15 +85,17 @@
           <div class="table-container">
             <table>
               <thead>
-                <tr><th>Server</th><th>URL</th><th>Status</th><th>Availability</th><th>Last Checked</th></tr>
+                <tr><th>Server</th><th>URL</th><th>Status</th><th>Latency</th><th>Availability</th><th>Last Error</th><th>Last Checked</th></tr>
               </thead>
-              <tbody>
+              <tbody id="serverStatusTableBody">
                 {% for server in servers %}
                 <tr>
                   <td>{{ server.name }}</td>
                   <td>{{ server.url }}</td>
                   <td><span class="status {{ server.current_status }}">{{ server.current_status }}</span></td>
+                  <td>{{ server.latency_ms if server.latency_ms is not none else '—' }}</td>
                   <td>{{ '%.1f'|format(server.availability_percentage) }}%</td>
+                  <td>{{ server.last_error or '—' }}</td>
                   <td>{{ server.last_checked or 'Not checked yet' }}</td>
                 </tr>
                 {% endfor %}
@@ -139,13 +154,75 @@
 
       <div class="grid">
         <div class="card">
-          <h3>Alert Summary</h3>
-          <canvas id="alertChart"></canvas>
+          <h3>Service Health</h3>
+          <canvas id="healthChart"></canvas>
         </div>
       </div>
     </div>
 
     <script>
+      async function refreshStatus() {
+        try {
+          const response = await fetch('/api/refresh', { method: 'POST' });
+          const data = await response.json();
+          const onlineCount = data.online_count || 0;
+          const offlineCount = data.offline_count || 0;
+          const totalCount = onlineCount + offlineCount;
+          const overallStatus = totalCount === 0 ? 'offline' : offlineCount === 0 ? 'online' : offlineCount === totalCount ? 'offline' : 'degraded';
+
+          const statusBadge = document.getElementById('liveStatusBadge');
+          const statusText = document.getElementById('liveStatusText');
+          const lastUpdatedText = document.getElementById('lastUpdatedText');
+          const monitoringSummary = document.getElementById('monitoringSummary');
+          const serverList = document.getElementById('liveServerList');
+          const tableBody = document.getElementById('serverStatusTableBody');
+
+          document.getElementById('onlineCountValue').textContent = onlineCount;
+          document.getElementById('offlineCountValue').textContent = offlineCount;
+          renderCharts(data.servers || [], data.alert_summary || {});
+
+          if (overallStatus === 'online') {
+            statusBadge.className = 'status online';
+            statusBadge.textContent = 'ONLINE';
+            statusText.textContent = 'All tracked sites are responding.';
+          } else if (overallStatus === 'degraded') {
+            statusBadge.className = 'status offline';
+            statusBadge.textContent = 'DEGRADED';
+            statusText.textContent = 'Some tracked sites are currently unavailable.';
+          } else {
+            statusBadge.className = 'status offline';
+            statusBadge.textContent = 'OFFLINE';
+            statusText.textContent = 'No tracked sites are currently responding.';
+          }
+
+          const now = new Date();
+          lastUpdatedText.textContent = 'Last checked: ' + now.toLocaleTimeString();
+          monitoringSummary.textContent = `Monitoring runs every 30 seconds and records ${onlineCount} healthy targets with ${offlineCount} currently failing.`;
+
+          if (serverList) {
+            serverList.innerHTML = (data.servers || []).map((server) => `
+              <span class="status ${server.current_status}">${server.name}: ${server.current_status.toUpperCase()} · ${server.latency_ms != null ? server.latency_ms + ' ms' : 'n/a'}</span>
+            `).join('');
+          }
+
+          if (tableBody) {
+            tableBody.innerHTML = (data.servers || []).map((server) => `
+              <tr>
+                <td>${server.name}</td>
+                <td>${server.url}</td>
+                <td><span class="status ${server.current_status}">${server.current_status}</span></td>
+                <td>${server.latency_ms != null ? server.latency_ms + ' ms' : '—'}</td>
+                <td>${Number(server.availability_percentage || 0).toFixed(1)}%</td>
+                <td>${server.last_error || '—'}</td>
+                <td>${server.last_checked || 'Not checked yet'}</td>
+              </tr>
+            `).join('');
+          }
+        } catch (error) {
+          console.error('Failed to refresh status', error);
+        }
+      }
+
       document.getElementById('simulateForm').addEventListener('submit', async (event) => {
         event.preventDefault();
         const serverId = document.getElementById('serverSelect').value;
@@ -156,7 +233,7 @@
         });
         const result = await response.json();
         alert(result.message || 'Simulation completed');
-        window.location.reload();
+        await refreshStatus();
       });
 
       document.getElementById('restoreBtn').addEventListener('click', async () => {
@@ -168,37 +245,87 @@
         });
         const result = await response.json();
         alert(result.message || 'Server restored');
-        window.location.reload();
+        await refreshStatus();
       });
 
-      const statusCtx = document.getElementById('statusChart');
-      new Chart(statusCtx, {
-        type: 'doughnut',
-        data: {
-          labels: ['Online', 'Offline'],
-          datasets: [{
-            data: [{{ online_count }}, {{ offline_count }}],
-            backgroundColor: ['#34d399', '#f87171']
-          }]
-        },
-        options: { responsive: true, plugins: { legend: { labels: { color: '#f8fafc' } } } }
-      });
+      refreshStatus();
+      setInterval(refreshStatus, 15000);
 
-      const alertCtx = document.getElementById('alertChart');
-      const alertLabels = Object.keys({{ alert_summary | tojson }});
-      const alertValues = Object.values({{ alert_summary | tojson }});
-      new Chart(alertCtx, {
-        type: 'bar',
-        data: {
-          labels: alertLabels,
-          datasets: [{
-            label: 'Alerts',
-            data: alertValues,
-            backgroundColor: ['#60a5fa', '#a78bfa', '#f59e0b']
-          }]
-        },
-        options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { color: '#f8fafc' } }, x: { ticks: { color: '#f8fafc' } } } }
-      });
+      const initialServers = {{ servers | tojson }};
+      const initialAlertSummary = {{ alert_summary | tojson }};
+
+      let statusChart;
+      let healthChart;
+
+      function renderCharts(servers, alertSummary) {
+        const statusCtx = document.getElementById('statusChart');
+        const onlineCount = servers.filter((server) => server.current_status === 'online').length;
+        const offlineCount = servers.length - onlineCount;
+
+        if (statusChart) {
+          statusChart.destroy();
+        }
+        statusChart = new Chart(statusCtx, {
+          type: 'doughnut',
+          data: {
+            labels: ['Online', 'Offline'],
+            datasets: [{
+              data: [onlineCount, offlineCount],
+              backgroundColor: ['#34d399', '#f87171'],
+              borderWidth: 0
+            }]
+          },
+          options: {
+            responsive: true,
+            plugins: {
+              legend: { labels: { color: '#f8fafc' } },
+              tooltip: { callbacks: { label: (context) => `${context.label}: ${context.raw}` } }
+            }
+          }
+        });
+
+        const healthCtx = document.getElementById('healthChart');
+        const serverLabels = servers.map((server) => server.name);
+        const serverValues = servers.map((server) => Number(server.availability_percentage || 0));
+        const serverColors = servers.map((server) => server.current_status === 'online' ? '#34d399' : '#f87171');
+
+        if (healthChart) {
+          healthChart.destroy();
+        }
+        healthChart = new Chart(healthCtx, {
+          type: 'bar',
+          data: {
+            labels: serverLabels,
+            datasets: [{
+              label: 'Availability %',
+              data: serverValues,
+              backgroundColor: serverColors,
+              borderRadius: 8
+            }]
+          },
+          options: {
+            responsive: true,
+            plugins: {
+              legend: { display: false },
+              tooltip: { callbacks: { label: (context) => `${context.raw}% availability` } }
+            },
+            scales: {
+              y: {
+                beginAtZero: true,
+                max: 100,
+                ticks: { color: '#f8fafc' },
+                grid: { color: 'rgba(255,255,255,0.08)' }
+              },
+              x: {
+                ticks: { color: '#f8fafc' },
+                grid: { display: false }
+              }
+            }
+          }
+        });
+      }
+
+      renderCharts(initialServers, initialAlertSummary);
     </script>
   </body>
 </html>
