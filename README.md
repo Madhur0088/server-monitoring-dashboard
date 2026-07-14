@@ -1,91 +1,120 @@
-# Server Monitoring Dashboard
+# 🖥️ Server Monitoring Dashboard
 
-## Conceptual Overview
+A Flask-based web application that monitors the availability and health of multiple servers/websites in real time. It periodically checks server status, records uptime and downtime, logs incidents, measures response time, and displays the results on an interactive dashboard.
 
-This project is a lightweight but practical server monitoring dashboard. Its purpose is to observe the health of web services continuously, report whether each target is reachable, and present the findings in a simple interface. In real-world monitoring systems, such applications sit between the monitored services and the operations team, collecting status updates, recording incidents, and helping detect outages early.
+---
 
-## How the System Works
+## Features
 
-The application follows a simple monitoring loop:
+- ✅ Real-time server monitoring
+- 📊 Uptime and availability tracking
+- ⚡ Response time monitoring
+- 🚨 Incident and alert logging
+- 📈 Dashboard with health status
+- 💾 SQLite database for storing monitoring data
+- 🔄 Automatic monitoring at fixed intervals
 
-1. A set of target URLs is stored in a local database.
-2. The monitoring process checks each target on a recurring interval.
-3. Each check evaluates whether the service is reachable and records the result.
-4. The result is saved together with timing information and any visible error message.
-5. The dashboard displays the current status, availability, and recent alerts.
+---
 
-This structure is intentionally close to the behavior of real monitoring platforms, where the core idea is to convert raw service responses into a clear operational picture.
+## Technologies Used
 
-## Main Components
+- Python
+- Flask
+- SQLite
+- HTML
+- CSS
+- JavaScript
+- APScheduler
+- Requests
 
-### 1. Monitoring Logic
-The monitoring logic is implemented in the Flask application. It performs HTTP requests against configured URLs and uses the result to determine whether a service is online or offline. The system also records latency so the dashboard can show how quickly each service responds.
+---
 
-### 2. Data Storage
-The project uses SQLite as a local data store. It keeps the following kinds of information:
+## Project Structure
+ ## 📂 Project Structure
 
-- server details
-- current status
-- last check timestamp
-- uptime and availability counters
-- incidents and alerts
-- response latency and last error message
 
-### 3. Frontend Dashboard
-The dashboard presents the monitoring data in a readable format. It includes:
+Server_monitoring/
+│── app.py
+│── requirements.txt
+│── README.md
+│── templates/
+│ └── index.html
+│── static/
+│── instance/
+│ └── monitoring.db
 
-- live service status badges
-- a service health chart
-- recent incidents
-- latest alerts
-- server-level details such as latency and last errors
 
-## Configuration Theory
+---
 
-If you want to change the behavior of the application, the most important places to look are:
+## 🚀 Installation
 
-- the default monitored sites in the application configuration
-- the monitoring interval used by the scheduler
-- the status evaluation rules used to decide whether a target is online or offline
-- the UI template used to display the results
+### 1. Clone the repository
 
-In a production-style system, these are the areas that usually define the monitoring policy.
+```bash
+git clone https://github.com/Madhur0088/server-monitoring-dashboard.git
+2. Navigate to the project folder
+cd server-monitoring-dashboard
+3. Install the required packages
+pip install -r requirements.txt
+4. Run the application
+python app.py
+5. Open your browser
+http://127.0.0.1:5000
+⚙️ How It Works
+The application stores a list of servers to monitor.
+Every 30 seconds, it sends HTTP requests to each server.
+The response status and latency are recorded.
+Uptime, downtime, availability, and incidents are stored in the SQLite database.
+The dashboard displays live server status, recent alerts, response time, and availability.
 
-## How to Modify the Project
+📊 Dashboard Includes
+Live server status
+Uptime percentage
+Availability tracking
+Response time monitoring
+Recent incidents
+Alert notifications
+Last checked time
 
-### Change the default monitored sites
-Update the default targets in the application configuration section of the Flask file. The list currently contains Google, Microsoft, and Aithent as the starter services.
+💾 Database
+SQLite is used to store:
 
-### Change the checking frequency
-The scheduler currently runs checks every 30 seconds. If you want a different frequency, change the interval in the scheduler logic.
+Server details
+Server status
+Last checked timestamp
+Uptime records
+Downtime records
+Availability percentage
+Response latency
+Incident history
+Alert logs
 
-### Change the way online/offline is decided
-The status evaluation logic can be adjusted in the status helper. A real monitoring system may later be expanded to use different rules, such as requiring a successful HTTP response code or a minimum response time.
+🔮 Future Enhancements
+Email notifications
+SMS alerts
+User authentication
+Historical graphs and analytics
+WebSocket-based live updates
+REST API integration
+Multiple monitoring regions
+Docker deployment
+Cloud database support
 
-### Change the UI behavior
-The dashboard layout and chart presentation are defined in the HTML template. If you want a different visual style, the display logic is centered there.
+📚 Learning Outcomes
 
-## Running the Application
+This project helped in understanding:
 
-The application is designed to be started locally with Flask. Once running, it can be viewed in the browser at the local address exposed by the app.
+Flask web development
+SQLite database integration
+HTTP request handling
+Background scheduling using APScheduler
+Real-time monitoring concepts
+Dashboard development
+Incident logging and reporting
 
-## Practical Notes
-
-- The system is currently suitable for local testing and lightweight monitoring.
-- It stores data locally, which makes it simple to run and experiment with.
-- The current design emphasizes clarity and simple monitoring behavior over enterprise-scale features.
-
-## Future Direction
-
-A more advanced version of this system could include:
-
-- email or SMS alerting
-- user authentication
-- historical uptime graphs
-- WebSocket-based live updates
-- multiple monitoring regions
-- API-based integrations with external monitoring tools
-
-## Author
+👨‍💻 Author
 
 Madhur Manchanda
+
+B.E. Computer Science Engineering
+Chandigarh University

@@ -16,6 +16,7 @@ DEFAULT_SERVERS = [
     ("Google", "https://www.google.com"),
     ("Microsoft", "https://www.microsoft.com"),
     ("Aithent", "https://www.aithent.com"),
+    ("Local Test Server", "http://127.0.0.1:5001/"),
 ]
 
 
@@ -39,6 +40,8 @@ def ensure_schema(conn):
         conn.execute("ALTER TABLE servers ADD COLUMN latency_ms REAL DEFAULT NULL")
     if "last_error" not in columns:
         conn.execute("ALTER TABLE servers ADD COLUMN last_error TEXT")
+    if "http_status_code" not in columns:
+        conn.execute("ALTER TABLE servers ADD COLUMN http_status_code INTEGER DEFAULT NULL")
 
 
 def init_db():
@@ -73,16 +76,16 @@ def init_db():
         )
         ensure_schema(conn)
 
-        server_count = conn.execute("SELECT COUNT(*) AS count FROM servers").fetchone()["count"]
-        if server_count == 0:
-            for name, url in DEFAULT_SERVERS:
-                conn.execute(
-                    """
-                    INSERT INTO servers (name, url, current_status, last_checked, checks_total, uptime_checks, last_status, flip_flop_count, latency_ms, last_error)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (name, url, "offline", None, 0, 0, "offline", 0, None, None),
-                )
+        for name, url in DEFAULT_SERVERS:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO servers (
+                    name, url, current_status, last_checked, checks_total, uptime_checks,
+                    last_status, flip_flop_count, latency_ms, last_error, http_status_code
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (name, url, "offline", None, 0, 0, "offline", 0, None, None, None),
+            )
 
 
 def calculate_availability(server):
@@ -92,7 +95,37 @@ def calculate_availability(server):
 
 
 def determine_status(ping_ok, http_ok):
-    return "online" if (ping_ok or http_ok) else "offline"
+    return "online" if http_ok else "offline"
+
+
+def format_status_code(code):
+    if code is None:
+        return "—"
+    return str(code)
+
+
+def enrich_server_rows(conn, rows):
+    server_rows = []
+    for row in rows:
+        server = dict(row)
+        server["availability_percentage"] = calculate_availability(server)
+        server["http_status_code"] = format_status_code(server.get("http_status_code"))
+        server["latency_ms"] = server.get("latency_ms")
+        server["last_error"] = server.get("last_error") or "—"
+
+        incident_row = conn.execute(
+            "SELECT start_time FROM incidents WHERE server_id = ? ORDER BY id DESC LIMIT 1",
+            (server["id"],),
+        ).fetchone()
+        recovery_row = conn.execute(
+            "SELECT timestamp FROM alerts WHERE server_id = ? AND alert_type = 'recovery' ORDER BY id DESC LIMIT 1",
+            (server["id"],),
+        ).fetchone()
+
+        server["last_downtime"] = incident_row["start_time"] if incident_row else "—"
+        server["last_recovery_time"] = recovery_row["timestamp"] if recovery_row else "—"
+        server_rows.append(server)
+    return server_rows
 
 
 def record_status_change(conn, server, new_status, now):
@@ -100,13 +133,13 @@ def record_status_change(conn, server, new_status, now):
 
     if new_status == "online":
         conn.execute(
-            "UPDATE servers SET current_status = ?, last_checked = ?, checks_total = checks_total + 1, uptime_checks = uptime_checks + 1, last_status = ?, latency_ms = ?, last_error = ? WHERE id = ?",
-            (new_status, now, new_status, server.get("latency_ms"), server.get("last_error"), server["id"]),
+            "UPDATE servers SET current_status = ?, last_checked = ?, checks_total = checks_total + 1, uptime_checks = uptime_checks + 1, last_status = ?, latency_ms = ?, last_error = ?, http_status_code = ? WHERE id = ?",
+            (new_status, now, new_status, server.get("latency_ms"), server.get("last_error"), server.get("http_status_code"), server["id"]),
         )
     else:
         conn.execute(
-            "UPDATE servers SET current_status = ?, last_checked = ?, checks_total = checks_total + 1, last_status = ?, latency_ms = ?, last_error = ? WHERE id = ?",
-            (new_status, now, new_status, server.get("latency_ms"), server.get("last_error"), server["id"]),
+            "UPDATE servers SET current_status = ?, last_checked = ?, checks_total = checks_total + 1, last_status = ?, latency_ms = ?, last_error = ?, http_status_code = ? WHERE id = ?",
+            (new_status, now, new_status, server.get("latency_ms"), server.get("last_error"), server.get("http_status_code"), server["id"]),
         )
 
     if previous_status and previous_status != new_status:
@@ -156,9 +189,7 @@ def record_status_change(conn, server, new_status, now):
 @app.route("/")
 def index():
     with get_db() as conn:
-        servers = conn.execute(
-            "SELECT * FROM servers ORDER BY id"
-        ).fetchall()
+        servers = conn.execute("SELECT * FROM servers ORDER BY id").fetchall()
         incidents = conn.execute(
             """
             SELECT incidents.id, incidents.server_id, incidents.start_time, incidents.end_time,
@@ -168,35 +199,28 @@ def index():
             ORDER BY incidents.id DESC LIMIT 10
             """
         ).fetchall()
-        alerts = conn.execute(
-            "SELECT * FROM alerts ORDER BY id DESC LIMIT 10"
-        ).fetchall()
+        alerts = conn.execute("SELECT * FROM alerts ORDER BY id DESC LIMIT 10").fetchall()
+        server_rows = enrich_server_rows(conn, servers)
 
-    server_rows = []
-    for row in servers:
-        server = dict(row)
-        server["availability_percentage"] = calculate_availability(server)
-        server_rows.append(server)
+        incident_rows = [dict(row) for row in incidents]
+        alert_rows = [dict(row) for row in alerts]
 
-    incident_rows = [dict(row) for row in incidents]
-    alert_rows = [dict(row) for row in alerts]
+        online_count = sum(1 for server in server_rows if server["current_status"] == "online")
+        offline_count = len(server_rows) - online_count
 
-    online_count = sum(1 for server in server_rows if server["current_status"] == "online")
-    offline_count = len(server_rows) - online_count
+        alert_summary = {}
+        for alert in alert_rows:
+            alert_summary[alert["alert_type"]] = alert_summary.get(alert["alert_type"], 0) + 1
 
-    alert_summary = {}
-    for alert in alert_rows:
-        alert_summary[alert["alert_type"]] = alert_summary.get(alert["alert_type"], 0) + 1
-
-    return render_template(
-        "index.html",
-        servers=server_rows,
-        incidents=incident_rows,
-        alerts=alert_rows,
-        online_count=online_count,
-        offline_count=offline_count,
-        alert_summary=alert_summary,
-    )
+        return render_template(
+            "index.html",
+            servers=server_rows,
+            incidents=incident_rows,
+            alerts=alert_rows,
+            online_count=online_count,
+            offline_count=offline_count,
+            alert_summary=alert_summary,
+        )
 
 
 @app.route("/add_server", methods=["POST"])
@@ -208,8 +232,8 @@ def add_server():
 
     with get_db() as conn:
         conn.execute(
-            "INSERT INTO servers (name, url, current_status, last_checked, checks_total, uptime_checks, last_status, flip_flop_count, latency_ms, last_error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (name, url, "offline", None, 0, 0, "offline", 0, None, None),
+            "INSERT INTO servers (name, url, current_status, last_checked, checks_total, uptime_checks, last_status, flip_flop_count, latency_ms, last_error, http_status_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (name, url, "offline", None, 0, 0, "offline", 0, None, None, None),
         )
 
     return redirect(url_for("index"))
@@ -219,11 +243,7 @@ def add_server():
 def api_servers():
     with get_db() as conn:
         rows = conn.execute("SELECT * FROM servers ORDER BY id").fetchall()
-    server_rows = []
-    for row in rows:
-        server = dict(row)
-        server["availability_percentage"] = calculate_availability(server)
-        server_rows.append(server)
+        server_rows = enrich_server_rows(conn, rows)
     return jsonify(server_rows)
 
 
@@ -239,12 +259,7 @@ def api_refresh():
     check_all_servers()
     with get_db() as conn:
         rows = conn.execute("SELECT * FROM servers ORDER BY id").fetchall()
-
-    server_rows = []
-    for row in rows:
-        server = dict(row)
-        server["availability_percentage"] = calculate_availability(server)
-        server_rows.append(server)
+        server_rows = enrich_server_rows(conn, rows)
 
     online_count = sum(1 for server in server_rows if server["current_status"] == "online")
     offline_count = len(server_rows) - online_count
@@ -266,45 +281,6 @@ def api_refresh():
     })
 
 
-@app.route("/simulate_failure", methods=["POST"])
-def simulate_failure():
-    payload = request.get_json(silent=True) or {}
-    server_id = payload.get("server_id")
-
-    with get_db() as conn:
-        if server_id:
-            server = conn.execute("SELECT * FROM servers WHERE id = ?", (server_id,)).fetchone()
-        else:
-            server = conn.execute("SELECT * FROM servers ORDER BY id LIMIT 1").fetchone()
-
-        if not server:
-            return jsonify({"status": "error", "message": "No server available"})
-
-        now = datetime.now().isoformat(timespec="seconds")
-        record_status_change(conn, dict(server), "offline", now)
-
-    return jsonify({"status": "ok", "message": f"{server['name']} marked offline for demo"})
-
-
-@app.route("/simulate_recovery", methods=["POST"])
-def simulate_recovery():
-    payload = request.get_json(silent=True) or {}
-    server_id = payload.get("server_id")
-
-    with get_db() as conn:
-        if server_id:
-            server = conn.execute("SELECT * FROM servers WHERE id = ?", (server_id,)).fetchone()
-        else:
-            server = conn.execute("SELECT * FROM servers ORDER BY id LIMIT 1").fetchone()
-
-        if not server:
-            return jsonify({"status": "error", "message": "No server available"})
-
-        now = datetime.now().isoformat(timespec="seconds")
-        record_status_change(conn, dict(server), "online", now)
-
-    return jsonify({"status": "ok", "message": f"{server['name']} marked online for demo"})
-
 
 @app.route("/health")
 def health():
@@ -317,6 +293,7 @@ def check_server(server):
     ping_ok = False
     latency_ms = None
     last_error = None
+    http_status_code = None
 
     try:
         ping_result = ping3.ping(host, timeout=3)
@@ -329,6 +306,7 @@ def check_server(server):
     try:
         response = requests.get(server["url"], timeout=5, headers={"User-Agent": "Server-Monitor/1.1"})
         latency_ms = round((time.perf_counter() - started) * 1000, 2)
+        http_status_code = response.status_code
         http_ok = 200 <= response.status_code < 500
     except Exception as exc:
         latency_ms = round((time.perf_counter() - started) * 1000, 2)
@@ -336,13 +314,14 @@ def check_server(server):
         last_error = str(exc)[:220]
 
     status = determine_status(ping_ok, http_ok)
-    if status == "online" and http_ok:
+    if status == "online":
         last_error = None
 
     with get_db() as conn:
         server_record = dict(server)
         server_record["latency_ms"] = latency_ms
         server_record["last_error"] = last_error
+        server_record["http_status_code"] = http_status_code
         record_status_change(conn, server_record, status, now)
 
 
@@ -364,4 +343,4 @@ if __name__ == "__main__":
     init_db()
     check_all_servers()
     threading.Thread(target=run_scheduler, daemon=True).start()
-    app.run(debug=False, host="0.0.0.0", port=int(os.getenv("PORT", "5001")))
+    app.run(debug=False, host="0.0.0.0", port=int(os.getenv("PORT", "5002")))

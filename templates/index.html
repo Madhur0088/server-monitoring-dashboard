@@ -15,6 +15,9 @@
       .status { display: inline-block; padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
       .online { background: rgba(16, 185, 129, 0.15); color: #34d399; }
       .offline { background: rgba(248, 113, 113, 0.15); color: #f87171; }
+      .refresh-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 999px; background: rgba(59, 130, 246, 0.16); color: #93c5fd; font-size: 12px; font-weight: 600; }
+      .refresh-dot { width: 8px; height: 8px; border-radius: 50%; background: #38bdf8; animation: pulse 1.2s infinite; }
+      @keyframes pulse { 0% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.3); opacity: 0.7; } 100% { transform: scale(1); opacity: 1; } }
       .table-container { overflow-x: auto; }
       table { width: 100%; min-width: 640px; border-collapse: collapse; margin-top: 8px; }
       th, td { padding: 10px; border-bottom: 1px solid #1f2937; text-align: left; }
@@ -36,26 +39,21 @@
           <button type="submit" style="padding: 10px 14px; border: none; border-radius: 8px; background: #2563eb; color: white; cursor: pointer; font-weight: 700;">Add Server</button>
         </form>
 
-        <form id="simulateForm" style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px;">
-          <select id="serverSelect" style="padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: white; min-width: 220px;">
-            {% for server in servers %}
-            <option value="{{ server.id }}">{{ server.name }}</option>
-            {% endfor %}
-          </select>
-          <button type="submit" style="padding: 10px 14px; border: none; border-radius: 8px; background: #f97316; color: white; cursor: pointer; font-weight: 700;">Simulate DOWN</button>
-          <button type="button" id="restoreBtn" style="padding: 10px 14px; border: none; border-radius: 8px; background: #16a34a; color: white; cursor: pointer; font-weight: 700;">Simulate UP</button>
-        </form>
-
         <div class="card" style="margin-top: 16px;">
           <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
             <div>
-              <h3 style="margin: 0 0 6px;">Live Site Status</h3>
+              <h3 style="margin: 0 0 6px;">Live Status Card</h3>
               <p id="liveStatusText" style="margin: 0; font-size: 16px;">Checking servers…</p>
-              <p id="lastUpdatedText" style="margin: 4px 0 0; color: #94a3b8;">Last checked: {{ servers[0].last_checked or 'Not checked yet' if servers else 'No servers added yet' }}</p>
-              <p id="monitoringSummary" style="margin: 4px 0 0; color: #cbd5e1;">Monitoring runs every 30 seconds and records latency plus failure details.</p>
+              <p id="lastUpdatedText" style="margin: 4px 0 0; color: #94a3b8;">Last checked: Not checked yet</p>
             </div>
             <div id="liveStatusBadge" class="status offline">Checking...</div>
           </div>
+
+          <div style="margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+            <div class="refresh-pill"><span class="refresh-dot"></span><span id="refreshLabel">Refreshing every 30 seconds...</span></div>
+          </div>
+
+          <div id="statusCardBody" style="margin-top: 14px; display: grid; gap: 10px;"></div>
           <div id="liveServerList" style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px;"></div>
         </div>
       </div>
@@ -85,7 +83,7 @@
           <div class="table-container">
             <table>
               <thead>
-                <tr><th>Server</th><th>URL</th><th>Status</th><th>Latency</th><th>Availability</th><th>Last Error</th><th>Last Checked</th></tr>
+                <tr><th>Server</th><th>URL</th><th>Status</th><th>HTTP Code</th><th>Response Time</th><th>Availability %</th><th>Last Checked</th></tr>
               </thead>
               <tbody id="serverStatusTableBody">
                 {% for server in servers %}
@@ -93,9 +91,9 @@
                   <td>{{ server.name }}</td>
                   <td>{{ server.url }}</td>
                   <td><span class="status {{ server.current_status }}">{{ server.current_status }}</span></td>
+                  <td>{{ server.http_status_code or '—' }}</td>
                   <td>{{ server.latency_ms if server.latency_ms is not none else '—' }}</td>
                   <td>{{ '%.1f'|format(server.availability_percentage) }}%</td>
-                  <td>{{ server.last_error or '—' }}</td>
                   <td>{{ server.last_checked or 'Not checked yet' }}</td>
                 </tr>
                 {% endfor %}
@@ -161,6 +159,60 @@
     </div>
 
     <script>
+      let selectedServerId = null;
+      let allServersData = [];
+
+      function updateServerDisplay(selectedServer) {
+        const statusBadge = document.getElementById('liveStatusBadge');
+        const statusText = document.getElementById('liveStatusText');
+        const lastUpdatedText = document.getElementById('lastUpdatedText');
+        const statusCardBody = document.getElementById('statusCardBody');
+
+        if (selectedServer) {
+          if (selectedServer.current_status === 'online') {
+            statusBadge.className = 'status online';
+            statusBadge.textContent = 'LIVE';
+            statusText.textContent = `${selectedServer.name} is responding normally.`;
+          } else {
+            statusBadge.className = 'status offline';
+            statusBadge.textContent = 'DOWN';
+            statusText.textContent = `${selectedServer.name} is currently unavailable.`;
+          }
+
+          const lastChecked = selectedServer.last_checked || 'Not checked yet';
+          const httpStatus = selectedServer.http_status_code || '—';
+          const responseTime = selectedServer.latency_ms != null ? `${selectedServer.latency_ms} ms` : '—';
+          const availability = `${Number(selectedServer.availability_percentage || 0).toFixed(2)}%`;
+          const lastError = selectedServer.last_error || 'None';
+          const lastDowntime = selectedServer.last_downtime || '—';
+          const lastRecovery = selectedServer.last_recovery_time || '—';
+
+          lastUpdatedText.textContent = 'Last checked: ' + lastChecked;
+          statusCardBody.innerHTML = `
+            <div style="display:grid; gap:8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
+              <div class="card" style="padding:12px; background:#0f172a; border-color:#1e293b;"><strong>Server</strong><div>${selectedServer.name}</div></div>
+              <div class="card" style="padding:12px; background:#0f172a; border-color:#1e293b;"><strong>Status</strong><div>${selectedServer.current_status.toUpperCase()}</div></div>
+              <div class="card" style="padding:12px; background:#0f172a; border-color:#1e293b;"><strong>HTTP Status</strong><div>${httpStatus}</div></div>
+              <div class="card" style="padding:12px; background:#0f172a; border-color:#1e293b;"><strong>Response Time</strong><div>${responseTime}</div></div>
+              <div class="card" style="padding:12px; background:#0f172a; border-color:#1e293b;"><strong>Availability</strong><div>${availability}</div></div>
+              <div class="card" style="padding:12px; background:#0f172a; border-color:#1e293b;"><strong>Last Checked</strong><div>${lastChecked}</div></div>
+            </div>
+            <div style="display:grid; gap:8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-top: 4px;">
+              <div class="card" style="padding:12px; background:#0f172a; border-color:#1e293b;"><strong>Last Error</strong><div>${lastError}</div></div>
+              <div class="card" style="padding:12px; background:#0f172a; border-color:#1e293b;"><strong>Last Downtime</strong><div>${lastDowntime}</div></div>
+              <div class="card" style="padding:12px; background:#0f172a; border-color:#1e293b;"><strong>Last Recovery</strong><div>${lastRecovery}</div></div>
+              <div class="card" style="padding:12px; background:#0f172a; border-color:#1e293b;"><strong>Monitoring</strong><div>ACTIVE · 30s</div></div>
+            </div>
+          `;
+        } else {
+          statusBadge.className = 'status offline';
+          statusBadge.textContent = 'DOWN';
+          statusText.textContent = 'No monitored servers available.';
+          lastUpdatedText.textContent = 'Last checked: Not checked yet';
+          statusCardBody.innerHTML = '';
+        }
+      }
+
       async function refreshStatus() {
         try {
           const response = await fetch('/api/refresh', { method: 'POST' });
@@ -173,36 +225,54 @@
           const statusBadge = document.getElementById('liveStatusBadge');
           const statusText = document.getElementById('liveStatusText');
           const lastUpdatedText = document.getElementById('lastUpdatedText');
-          const monitoringSummary = document.getElementById('monitoringSummary');
           const serverList = document.getElementById('liveServerList');
           const tableBody = document.getElementById('serverStatusTableBody');
+          const statusCardBody = document.getElementById('statusCardBody');
 
           document.getElementById('onlineCountValue').textContent = onlineCount;
           document.getElementById('offlineCountValue').textContent = offlineCount;
           renderCharts(data.servers || [], data.alert_summary || {});
 
-          if (overallStatus === 'online') {
-            statusBadge.className = 'status online';
-            statusBadge.textContent = 'ONLINE';
-            statusText.textContent = 'All tracked sites are responding.';
-          } else if (overallStatus === 'degraded') {
-            statusBadge.className = 'status offline';
-            statusBadge.textContent = 'DEGRADED';
-            statusText.textContent = 'Some tracked sites are currently unavailable.';
-          } else {
-            statusBadge.className = 'status offline';
-            statusBadge.textContent = 'OFFLINE';
-            statusText.textContent = 'No tracked sites are currently responding.';
+          allServersData = data.servers || [];
+          let selectedServer = null;
+          if (selectedServerId && allServersData) {
+            selectedServer = allServersData.find(s => s.id === selectedServerId);
+          }
+          if (!selectedServer && allServersData && allServersData.length > 0) {
+            selectedServer = allServersData[0];
+            selectedServerId = selectedServer.id;
           }
 
-          const now = new Date();
-          lastUpdatedText.textContent = 'Last checked: ' + now.toLocaleTimeString();
-          monitoringSummary.textContent = `Monitoring runs every 30 seconds and records ${onlineCount} healthy targets with ${offlineCount} currently failing.`;
+          updateServerDisplay(selectedServer);
 
           if (serverList) {
             serverList.innerHTML = (data.servers || []).map((server) => `
-              <span class="status ${server.current_status}">${server.name}: ${server.current_status.toUpperCase()} · ${server.latency_ms != null ? server.latency_ms + ' ms' : 'n/a'}</span>
+              <span class="status ${server.current_status}" 
+                    style="cursor: pointer; ${selectedServerId === server.id ? 'border: 2px solid #3b82f6; font-weight: bold;' : 'border: 1px solid transparent;'} transition: all 0.2s;"
+                    data-server-id="${server.id}">
+                ${server.name}: ${server.current_status.toUpperCase()} · ${server.latency_ms != null ? server.latency_ms + ' ms' : 'n/a'}
+              </span>
             `).join('');
+            
+            document.querySelectorAll('#liveServerList .status').forEach((item) => {
+              item.addEventListener('click', () => {
+                const serverId = parseInt(item.getAttribute('data-server-id'));
+                selectedServerId = serverId;
+                const serverData = allServersData.find(s => s.id === serverId);
+                updateServerDisplay(serverData);
+                
+                document.querySelectorAll('#liveServerList .status').forEach((elem) => {
+                  const id = parseInt(elem.getAttribute('data-server-id'));
+                  if (id === serverId) {
+                    elem.style.border = '2px solid #3b82f6';
+                    elem.style.fontWeight = 'bold';
+                  } else {
+                    elem.style.border = '1px solid transparent';
+                    elem.style.fontWeight = 'normal';
+                  }
+                });
+              });
+            });
           }
 
           if (tableBody) {
@@ -211,9 +281,9 @@
                 <td>${server.name}</td>
                 <td>${server.url}</td>
                 <td><span class="status ${server.current_status}">${server.current_status}</span></td>
+                <td>${server.http_status_code || '—'}</td>
                 <td>${server.latency_ms != null ? server.latency_ms + ' ms' : '—'}</td>
-                <td>${Number(server.availability_percentage || 0).toFixed(1)}%</td>
-                <td>${server.last_error || '—'}</td>
+                <td>${Number(server.availability_percentage || 0).toFixed(2)}%</td>
                 <td>${server.last_checked || 'Not checked yet'}</td>
               </tr>
             `).join('');
@@ -222,31 +292,6 @@
           console.error('Failed to refresh status', error);
         }
       }
-
-      document.getElementById('simulateForm').addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const serverId = document.getElementById('serverSelect').value;
-        const response = await fetch('/simulate_failure', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ server_id: serverId })
-        });
-        const result = await response.json();
-        alert(result.message || 'Simulation completed');
-        await refreshStatus();
-      });
-
-      document.getElementById('restoreBtn').addEventListener('click', async () => {
-        const serverId = document.getElementById('serverSelect').value;
-        const response = await fetch('/simulate_recovery', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ server_id: serverId })
-        });
-        const result = await response.json();
-        alert(result.message || 'Server restored');
-        await refreshStatus();
-      });
 
       refreshStatus();
       setInterval(refreshStatus, 15000);
